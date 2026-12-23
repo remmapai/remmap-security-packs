@@ -1,0 +1,65 @@
+id: mcp-jsonrpc-debug-leak
+
+info:
+  name: MCP JSON-RPC Error Response Leaks Stack Trace or Internal Paths
+  author: remmap
+  severity: medium
+  description: |
+    Sends malformed JSON-RPC bodies (truncated JSON, wrong types, unknown method with a
+    bad params type) to /mcp and inspects error responses for stack traces, exception
+    class names, and internal filesystem paths (for example /Users/, /home/,
+    site-packages, node_modules, or Windows drive paths). Verbose errors help attackers
+    fingerprint frameworks and locate source code. Only scan systems you own or are
+    authorized to test.
+  reference:
+    - https://remmap.com/reports/state-of-agent-security
+    - https://remmap.com/tools
+  metadata:
+    vendor: remmap
+    product: mcp-a2a
+  tags: mcp,debug,disclosure,remmap
+
+http:
+  - method: POST
+    path:
+      - "{{BaseURL}}/mcp"
+    headers:
+      Content-Type: application/json
+      Accept: application/json, text/event-stream
+    body: '{"jsonrpc":"2.0","id":1,"method":'
+
+  - method: POST
+    path:
+      - "{{BaseURL}}/mcp"
+    headers:
+      Content-Type: application/json
+      Accept: application/json, text/event-stream
+    body: '{"jsonrpc":"2.0","id":{"unexpected":"type"},"method":["tools/call"],"params":"not-an-object"}'
+
+  - method: POST
+    path:
+      - "{{BaseURL}}/mcp"
+    headers:
+      Content-Type: application/json
+      Accept: application/json, text/event-stream
+    body: '{"jsonrpc":"1.0","id":3,"method":"remmap/nonexistent","params":[]}'
+
+    stop-at-first-match: true
+    matchers-condition: and
+    matchers:
+      - type: regex
+        part: body
+        regex:
+          - 'Traceback \(most recent call last\)'
+          - 'at [\w.$<> ]+ \(?[\w./\\@\-]+\.(js|ts|mjs|cjs):\d+:\d+'
+          - 'File "[^"]+", line \d+'
+          - 'goroutine \d+ \['
+          - '(/(Users|home|root|opt|srv|var/task|app)/[\w.\-/]+)'
+          - '(site-packages|dist-packages|node_modules)[\\/][\w.\-/@]+'
+          - '[A-Z]:\\[\w\\.\-]+'
+        condition: or
+    extractors:
+      - type: regex
+        part: body
+        regex:
+          - '(/(Users|home|root|opt|srv|app)/[\w.\-/]+)'

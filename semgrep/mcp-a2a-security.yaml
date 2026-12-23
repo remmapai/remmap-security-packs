@@ -1,0 +1,226 @@
+# RemMap Semgrep rules for MCP and A2A configuration security.
+# Scans mcp.json, claude_desktop_config.json, agent-card.json (JSON) and
+# docker-compose.yml / compose.yaml (YAML).
+# Run: semgrep --config semgrep/mcp-a2a-security.yaml <path>
+# Note: Semgrep skips "tests/" directories by default; add
+# --x-ignore-semgrepignore-files when scanning tests/fixtures.
+rules:
+  # ---------------------------------------------------------------- JSON ----
+  - id: remmap-mcp-hardcoded-secret-json
+    languages: [json]
+    severity: ERROR
+    message: >-
+      Hardcoded credential in an MCP/A2A configuration. Move secrets to environment
+      variables or a secret manager and reference them indirectly instead of
+      storing literal tokens in config files.
+    patterns:
+      - pattern: '"$K": "$V"'
+      - metavariable-regex:
+          metavariable: $K
+          regex: '(?i)^"?(?!.*(?:_env|_var|_name|_file|_path|_ref)"?$).*(?:token|secret|api[_-]?key|apikey|password|passwd|credential|private[_-]?key|authorization)'
+      - metavariable-regex:
+          metavariable: $V
+          regex: '^"?(?!\$\{|\$[A-Z_]|env:|<|your[_-]|changeme|\{\{|xxxx|\*+$)[^\s"]{12,}"?$'
+    metadata:
+      category: security
+      cwe: "CWE-798: Use of Hard-coded Credentials"
+      owasp: "ASI03 Identity and Privilege Abuse"
+      references:
+        - https://remmap.com/tools
+
+  - id: remmap-mcp-secret-in-args-json
+    languages: [json]
+    severity: ERROR
+    message: >-
+      Credential passed inline on a command line argument in an MCP server
+      configuration. Command lines are visible to other local processes; pass
+      secrets through the "env" block using variable references.
+    patterns:
+      - pattern-inside: '"args": [...]'
+      - pattern: '"$A"'
+      - metavariable-regex:
+          metavariable: $A
+          regex: '(?i)^"?(?:--?(?:api[_-]?key|token|secret|password|auth)[= ]|(?:bearer )).*[^\s"]{12,}"?$'
+    metadata:
+      category: security
+      cwe: "CWE-214: Invocation of Process Using Visible Sensitive Information"
+
+  - id: remmap-mcp-bind-all-interfaces-json
+    languages: [json]
+    severity: WARNING
+    message: >-
+      MCP/A2A service configured to bind to 0.0.0.0 (all interfaces). Bind to
+      127.0.0.1 for local servers, or require authentication and TLS when remote
+      access is intended.
+    pattern-regex: '(?<![\w.])0\.0\.0\.0(?![\w.])'
+    metadata:
+      category: security
+      cwe: "CWE-1327: Binding to an Unrestricted IP Address"
+
+  - id: remmap-mcp-unpinned-package-json
+    languages: [json]
+    severity: WARNING
+    message: >-
+      MCP server runs a package through npx/uvx/bunx/pnpx (with -y/--yes) without
+      an exact version pin. Unpinned installs fetch whatever is latest at launch
+      time, which exposes the agent to supply-chain compromise. Pin an exact
+      version, e.g. "pkg@1.2.3" or "pkg==1.2.3".
+    patterns:
+      - pattern-either:
+          - pattern: '"args": ["-y", ..., $P, ...]'
+          - pattern: '"args": ["--yes", ..., $P, ...]'
+      - metavariable-regex:
+          metavariable: $P
+          regex: '^"?(?:@[^/@"\s]+/)?[^@/"\s=-][^@"\s=]*"?$'
+    metadata:
+      category: security
+      owasp: "ASI04 Agentic Supply Chain Vulnerabilities"
+      cwe: "CWE-1357: Reliance on Insufficiently Trustworthy Component"
+
+  - id: remmap-mcp-unpinned-runner-command-json
+    languages: [json]
+    severity: WARNING
+    message: >-
+      MCP server launches a package runner (npx/uvx/bunx/pnpx) with a package that
+      has no exact version pin. Pin an exact version, e.g. "pkg@1.2.3" or "pkg==1.2.3".
+    patterns:
+      - pattern: '{"command": "$C", ..., "args": [$P, ...], ...}'
+      - metavariable-regex:
+          metavariable: $C
+          regex: '^"?(?:.*/)?(?:npx|uvx|bunx|pnpx)"?$'
+      - metavariable-regex:
+          metavariable: $P
+          regex: '^"?(?:@[^/@"\s]+/)?[^@\-"\s=][^@"\s=]*"?$'
+    metadata:
+      category: security
+      owasp: "ASI04 Agentic Supply Chain Vulnerabilities"
+
+  - id: remmap-mcp-dangerous-shell-command-json
+    languages: [json]
+    severity: ERROR
+    message: >-
+      MCP server is launched through a shell or interpreter with inline code
+      (sh/bash/zsh -c, cmd /c, powershell, eval, python -c, node -e), or pipes
+      downloaded content into a shell. Launch the server binary directly with an
+      argument array.
+    pattern-either:
+      - patterns:
+          - pattern: '"command": "$C"'
+          - metavariable-regex:
+              metavariable: $C
+              regex: '^"?(?:.*/)?(?:sh|bash|zsh|dash|cmd|cmd\.exe|powershell|powershell\.exe|pwsh|eval)"?$'
+      - pattern-regex: '(?i)\b(?:curl|wget)\b[^"\n]*\|\s*(?:sudo\s+)?(?:ba|z)?sh\b'
+      - pattern-regex: '(?i)"(?:python[0-9.]*|node|ruby|perl)"\s*,\s*"-(?:c|e)"'
+      - pattern-regex: '(?i)\beval\s*\('
+    metadata:
+      category: security
+      cwe: "CWE-78: Improper Neutralization of Special Elements used in an OS Command"
+      owasp: "ASI05 Unexpected Code Execution"
+
+  - id: remmap-a2a-insecure-http-url-json
+    languages: [json]
+    severity: WARNING
+    message: >-
+      A2A/MCP endpoint uses plaintext http:// on a non-loopback host. Agent Cards,
+      tokens and messages sent over HTTP can be intercepted or modified. Use https://.
+    pattern-regex: '"(?:url|endpoint|rpcUrl|serviceUrl|tokenUrl|authorizationUrl|jwksUri|jwks_uri|issuer)"\s*:\s*"http://(?!(?:localhost|127\.0\.0\.1|\[::1\])(?:[:/"]|$))'
+    metadata:
+      category: security
+      cwe: "CWE-319: Cleartext Transmission of Sensitive Information"
+      owasp: "ASI07 Insecure Inter-Agent Communication"
+
+  - id: remmap-mcp-wildcard-permission-json
+    languages: [json]
+    severity: WARNING
+    message: >-
+      Wildcard ("*") permission, origin, tool or host allowance in an MCP/A2A
+      configuration. Restrict to explicit origins, tools, paths or hosts.
+    pattern-regex: '(?i)"(?:allowed[_-]?(?:origins|hosts|tools|paths|directories)|allow[_-]?(?:origins|tools)|cors[_-]?origins?|permissions?|scopes?|origins|trusted[_-]?origins)"\s*:\s*(?:"\*"|\[[^\]]*"\*")'
+    metadata:
+      category: security
+      cwe: "CWE-942: Permissive Cross-domain Policy with Untrusted Domains"
+
+  - id: remmap-a2a-agent-card-no-security-json
+    languages: [json]
+    severity: WARNING
+    message: >-
+      A2A Agent Card declares no security scheme (missing or empty "securitySchemes"
+      and "security"). Publish the authentication schemes clients must use, unless
+      the agent is intentionally public and read-only.
+    patterns:
+      - pattern: '{..., "skills": ..., ...}'
+      - pattern-not: '{..., "securitySchemes": {..., "$S": ...}, ...}'
+      - pattern-not: '{..., "security": [{$S, ...}], ...}'
+      - pattern-not: '{..., "authentication": {..., "schemes": [$S, ...]}, ...}'
+    metadata:
+      category: security
+      owasp: "ASI07 Insecure Inter-Agent Communication"
+
+  # ---------------------------------------------------------------- YAML ----
+  - id: remmap-mcp-bind-all-interfaces-yaml
+    languages: [yaml]
+    severity: WARNING
+    message: >-
+      Service configured to bind or publish on 0.0.0.0 (all interfaces). Bind to
+      127.0.0.1 for local MCP/A2A servers, or require authentication and TLS.
+    pattern-regex: '(?<![\w.])0\.0\.0\.0(?![\w.])'
+    metadata:
+      category: security
+      cwe: "CWE-1327: Binding to an Unrestricted IP Address"
+
+  - id: remmap-mcp-hardcoded-secret-yaml
+    languages: [yaml]
+    severity: ERROR
+    message: >-
+      Hardcoded credential in a YAML configuration. Reference secrets from the
+      environment or a secret manager instead of committing literal values.
+    patterns:
+      - pattern-regex: '(?im)^\s*-?\s*["'']?[\w.-]*(?:token|secret|api[_-]?key|apikey|password|passwd|credential|private[_-]?key)[\w.-]*["'']?\s*[:=]\s*["'']?(?!\$|env:|<|your[_-]|changeme|\{\{|xxxx)[A-Za-z0-9_\-./+=]{12,}["'']?\s*$'
+      - pattern-not-regex: '(?im)^\s*-?\s*["'']?[\w.-]*(?:_env|_var|_name|_file|_path|_ref)["'']?\s*[:=]'
+    metadata:
+      category: security
+      cwe: "CWE-798: Use of Hard-coded Credentials"
+
+  - id: remmap-mcp-unpinned-package-yaml
+    languages: [yaml]
+    severity: WARNING
+    message: >-
+      Command runs a package through npx/uvx/bunx/pnpx without an exact version
+      pin. Pin an exact version, e.g. "pkg@1.2.3" or "pkg==1.2.3".
+    pattern-regex: '\b(?:npx|uvx|bunx|pnpx)\b["'',\s]+(?:(?:-y|--yes)["'',\s]+)?["'']?(?:@[a-z0-9_.-]+/)?[a-z0-9][a-z0-9_.-]*["'']?(?:[\s,\]]|$)'
+    metadata:
+      category: security
+      owasp: "ASI04 Agentic Supply Chain Vulnerabilities"
+
+  - id: remmap-mcp-dangerous-shell-command-yaml
+    languages: [yaml]
+    severity: ERROR
+    message: >-
+      Command runs a shell with inline code or pipes downloaded content into a
+      shell. Use an explicit argument array that launches the server binary.
+    pattern-regex: '(?i)(?:\b(?:ba|z|da)?sh["'',\s]+-c\b|\b(?:curl|wget)\b[^"\n]*\|\s*(?:sudo\s+)?(?:ba|z)?sh\b|\beval\s)'
+    metadata:
+      category: security
+      cwe: "CWE-78: Improper Neutralization of Special Elements used in an OS Command"
+
+  - id: remmap-a2a-insecure-http-url-yaml
+    languages: [yaml]
+    severity: WARNING
+    message: >-
+      A2A/MCP endpoint uses plaintext http:// on a non-loopback host. Use https://.
+    pattern-regex: '(?im)^\s*-?\s*["'']?(?:url|endpoint|rpcUrl|serviceUrl|[A-Z0-9_]*(?:URL|ENDPOINT))["'']?\s*:\s*["'']?http://(?!(?:localhost|127\.0\.0\.1|\[::1\])(?:[:/"''\s]|$))'
+    metadata:
+      category: security
+      cwe: "CWE-319: Cleartext Transmission of Sensitive Information"
+      owasp: "ASI07 Insecure Inter-Agent Communication"
+
+  - id: remmap-mcp-wildcard-permission-yaml
+    languages: [yaml]
+    severity: WARNING
+    message: >-
+      Wildcard ("*") permission, origin, tool or host allowance. Restrict to
+      explicit origins, tools, paths or hosts.
+    pattern-regex: '(?im)^\s*-?\s*["'']?(?:allowed[_-]?(?:origins|hosts|tools|paths|directories)|allow[_-]?(?:origins|tools)|cors[_-]?origins?|permissions?|scopes?|origins|trusted[_-]?origins|[A-Z0-9_]*(?:ALLOWED_ORIGINS|ALLOWED_HOSTS|ALLOWED_TOOLS|CORS_ORIGINS?))["'']?\s*:\s*(?:["'']\*["'']|\[\s*["'']\*["'']\s*\]|\n\s*-\s*["'']\*["''])\s*$'
+    metadata:
+      category: security
+      cwe: "CWE-942: Permissive Cross-domain Policy with Untrusted Domains"

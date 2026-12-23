@@ -1,0 +1,52 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Semgrep
+        run: pip install semgrep
+
+      - name: Install Nuclei, OPA and Conftest
+        run: |
+          set -euo pipefail
+          NUCLEI_VERSION=3.11.1
+          OPA_VERSION=1.23.3
+          CONFTEST_VERSION=0.71.1
+          curl -sSL -o nuclei.zip "https://github.com/projectdiscovery/nuclei/releases/download/v${NUCLEI_VERSION}/nuclei_${NUCLEI_VERSION}_linux_amd64.zip"
+          unzip -q nuclei.zip nuclei -d "$HOME/.local/bin" || (sudo mkdir -p /usr/local/bin && sudo unzip -q nuclei.zip nuclei -d /usr/local/bin)
+          curl -sSL -o opa "https://github.com/open-policy-agent/opa/releases/download/v${OPA_VERSION}/opa_linux_amd64_static"
+          chmod +x opa && sudo mv opa /usr/local/bin/opa
+          curl -sSL -o conftest.tar.gz "https://github.com/open-policy-agent/conftest/releases/download/v${CONFTEST_VERSION}/conftest_${CONFTEST_VERSION}_Linux_x86_64.tar.gz"
+          tar xzf conftest.tar.gz conftest && sudo mv conftest /usr/local/bin/conftest
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Show tool versions
+        run: |
+          nuclei -version || true
+          opa version
+          conftest --version
+          semgrep --version
+          node --version
+
+      - name: Run security pack tests
+        run: python3 tests/run_tests.py

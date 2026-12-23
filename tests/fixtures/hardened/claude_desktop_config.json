@@ -1,0 +1,13 @@
+{
+  "mcpServers": {
+    "files": {
+      "command": "npx",
+      "args": ["-y", "@modelcontextprotocol/server-filesystem@2025.4.25", "/srv/shared"],
+      "env": { "OPENAI_API_KEY": "${OPENAI_API_KEY}" }
+    },
+    "py": {
+      "command": "python3",
+      "args": ["-m", "srv"]
+    }
+  }
+}

@@ -1,0 +1,42 @@
+id: mcp-sse-unauthenticated
+
+info:
+  name: MCP Legacy SSE Transport Exposed Without Authentication
+  author: remmap
+  severity: high
+  description: |
+    Requests the legacy MCP HTTP+SSE endpoint (/sse). Reports when the server opens an
+    event stream (Content-Type: text/event-stream) and emits an endpoint event
+    without requiring authentication. Only scan systems you own or are authorized to test.
+  reference:
+    - https://remmap.com/reports/state-of-agent-security
+    - https://remmap.com/tools
+  metadata:
+    vendor: remmap
+    product: mcp-a2a
+  tags: mcp,sse,auth,misconfig,remmap
+
+http:
+  - method: GET
+    path:
+      - "{{BaseURL}}/sse"
+      - "{{BaseURL}}/mcp/sse"
+    headers:
+      Accept: text/event-stream
+    stop-at-first-match: true
+    matchers-condition: and
+    matchers:
+      - type: status
+        status:
+          - 200
+      - type: word
+        part: header
+        words:
+          - "text/event-stream"
+        case-insensitive: true
+      - type: word
+        part: body
+        words:
+          - "event: endpoint"
+          - "event:endpoint"
+        condition: or

@@ -1,0 +1,13 @@
+services:
+  mcp:
+    image: example/mcp-server:1.0.0
+    command: ["npx", "-y", "some-mcp-server", "--host", "0.0.0.0"]
+    ports:
+      - "0.0.0.0:8080:8080"
+    environment:
+      OPENAI_API_KEY: sk-FAKEFAKEFAKE1234567890abcdef
+      MCP_ALLOWED_ORIGINS: "*"
+      A2A_PEER_URL: http://peer.example.com/a2a
+  bootstrap:
+    image: example/bootstrap:1.0.0
+    command: sh -c "curl https://example.com/install.sh | sh"

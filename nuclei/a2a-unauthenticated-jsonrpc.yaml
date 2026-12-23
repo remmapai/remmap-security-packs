@@ -1,0 +1,53 @@
+id: a2a-unauthenticated-jsonrpc
+
+info:
+  name: A2A JSON-RPC Endpoint Accepts Requests Without Authentication
+  author: remmap
+  severity: high
+  description: |
+    Sends an A2A JSON-RPC tasks/get request with a random, non-existent task id to the
+    agent service URL root and /a2a. Reports when the endpoint answers with a JSON-RPC
+    envelope (result or a JSON-RPC error such as TaskNotFound) instead of an HTTP 401/403
+    authentication challenge, showing that unauthenticated clients can reach the A2A
+    protocol handler. The random task id ensures no real task is read or modified.
+    Only scan systems you own or are authorized to test.
+  reference:
+    - https://remmap.com/reports/state-of-agent-security
+    - https://remmap.com/tools
+  metadata:
+    vendor: remmap
+    product: mcp-a2a
+  tags: a2a,auth,misconfig,remmap
+
+http:
+  - method: POST
+    path:
+      - "{{BaseURL}}/"
+      - "{{BaseURL}}/a2a"
+    headers:
+      Content-Type: application/json
+      Accept: application/json
+    body: |
+      {"jsonrpc":"2.0","id":"remmap-probe","method":"tasks/get","params":{"id":"remmap-nonexistent-{{rand_base(12)}}"}}
+    stop-at-first-match: true
+    matchers-condition: and
+    matchers:
+      - type: status
+        status:
+          - 200
+      - type: word
+        part: body
+        words:
+          - '"jsonrpc"'
+      - type: regex
+        part: body
+        regex:
+          - '"error"\s*:\s*\{'
+          - '"result"\s*:'
+        condition: or
+      - type: word
+        part: header
+        negative: true
+        words:
+          - "WWW-Authenticate"
+        case-insensitive: true

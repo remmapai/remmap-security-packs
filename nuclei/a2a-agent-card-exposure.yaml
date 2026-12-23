@@ -1,0 +1,92 @@
+id: a2a-agent-card-exposure
+
+info:
+  name: A2A Agent Card With Missing Security Metadata or Insecure Transport
+  author: remmap
+  severity: medium
+  description: |
+    Fetches the A2A Agent Card from /.well-known/agent-card.json and the legacy
+    /.well-known/agent.json. Reports when a published card declares no security
+    schemes (no securitySchemes/security, or empty values) or advertises a
+    plaintext http:// service URL on a non-loopback host. Only scan systems you own
+    or are authorized to test.
+  reference:
+    - https://remmap.com/reports/state-of-agent-security
+    - https://remmap.com/tools
+  metadata:
+    vendor: remmap
+    product: mcp-a2a
+  tags: a2a,agent-card,auth,misconfig,remmap
+
+http:
+  - method: GET
+    path:
+      - "{{BaseURL}}/.well-known/agent-card.json"
+      - "{{BaseURL}}/.well-known/agent.json"
+    headers:
+      Accept: application/json
+    matchers-condition: and
+    matchers:
+      - type: status
+        status:
+          - 200
+      - type: word
+        part: header
+        words:
+          - "json"
+        case-insensitive: true
+      - type: regex
+        part: body
+        regex:
+          - '"(skills|capabilities|protocolVersion|supportedInterfaces|preferredTransport)"\s*:'
+      - type: regex
+        part: body
+        regex:
+          - '"url"\s*:\s*"http://[^/"]+'
+          - '"securitySchemes"\s*:\s*\{\s*\}'
+          - '"security"\s*:\s*\[\s*\]'
+        condition: or
+      - type: regex
+        part: body
+        negative: true
+        regex:
+          - '"url"\s*:\s*"http://(localhost|127\.0\.0\.1|\[::1\])'
+    extractors:
+      - type: regex
+        part: body
+        regex:
+          - '"url"\s*:\s*"http://[^"]+"'
+
+  - method: GET
+    path:
+      - "{{BaseURL}}/.well-known/agent-card.json"
+      - "{{BaseURL}}/.well-known/agent.json"
+    headers:
+      Accept: application/json
+    matchers-condition: and
+    matchers:
+      - type: status
+        status:
+          - 200
+      - type: word
+        part: header
+        words:
+          - "json"
+        case-insensitive: true
+      - type: regex
+        part: body
+        regex:
+          - '"(skills|capabilities|protocolVersion|supportedInterfaces|preferredTransport)"\s*:'
+      - type: regex
+        part: body
+        negative: true
+        regex:
+          - '"securitySchemes"\s*:\s*\{\s*[^}\s]'
+          - '"security"\s*:\s*\[\s*[^\]\s]'
+          - '"authentication"\s*:\s*\{\s*[^}\s]'
+      - type: regex
+        part: body
+        negative: true
+        regex:
+          - '"securitySchemes"\s*:\s*\{\s*\}'
+          - '"security"\s*:\s*\[\s*\]'

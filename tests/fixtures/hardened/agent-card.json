@@ -1,0 +1,16 @@
+{
+  "protocolVersion": "0.3.0",
+  "name": "Example Agent",
+  "description": "Example A2A agent",
+  "url": "https://agent.example.com/a2a",
+  "preferredTransport": "JSONRPC",
+  "version": "1.0.0",
+  "capabilities": { "streaming": false },
+  "defaultInputModes": ["text/plain"],
+  "defaultOutputModes": ["text/plain"],
+  "securitySchemes": {
+    "oauth": { "type": "openIdConnect", "openIdConnectUrl": "https://auth.example.com/.well-known/openid-configuration" }
+  },
+  "security": [{ "oauth": ["agent.invoke"] }],
+  "skills": [{ "id": "echo", "name": "Echo", "description": "Echoes input", "tags": ["demo"] }]
+}

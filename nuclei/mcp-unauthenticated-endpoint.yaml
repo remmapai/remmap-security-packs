@@ -1,0 +1,74 @@
+id: mcp-unauthenticated-endpoint
+
+info:
+  name: MCP Server Endpoint Accessible Without Authentication
+  author: remmap
+  severity: high
+  description: |
+    Sends MCP JSON-RPC `initialize` and `tools/list` requests to /mcp (Streamable HTTP
+    transport). Reports when the server completes the handshake or lists tools with
+    HTTP 200 and no authentication challenge (no 401/403). An unauthenticated MCP
+    server lets any network client enumerate and invoke tools. Only scan systems you
+    own or are authorized to test.
+  reference:
+    - https://remmap.com/reports/state-of-agent-security
+    - https://remmap.com/tools
+  metadata:
+    vendor: remmap
+    product: mcp-a2a
+  tags: mcp,a2a,auth,misconfig,remmap
+
+http:
+  - method: POST
+    path:
+      - "{{BaseURL}}/mcp"
+      - "{{BaseURL}}/"
+    headers:
+      Content-Type: application/json
+      Accept: application/json, text/event-stream
+    body: |
+      {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"remmap-security-packs","version":"0.1.0"}}}
+    stop-at-first-match: true
+    matchers-condition: and
+    matchers:
+      - type: status
+        status:
+          - 200
+      - type: word
+        part: body
+        words:
+          - '"jsonrpc"'
+          - '"protocolVersion"'
+        condition: and
+      - type: word
+        part: body
+        negative: true
+        words:
+          - '"error"'
+
+  - method: POST
+    path:
+      - "{{BaseURL}}/mcp"
+      - "{{BaseURL}}/"
+    headers:
+      Content-Type: application/json
+      Accept: application/json, text/event-stream
+    body: |
+      {"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}
+    stop-at-first-match: true
+    matchers-condition: and
+    matchers:
+      - type: status
+        status:
+          - 200
+      - type: word
+        part: body
+        words:
+          - '"tools"'
+          - '"name"'
+        condition: and
+      - type: word
+        part: body
+        negative: true
+        words:
+          - '"error"'

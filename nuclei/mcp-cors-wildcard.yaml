@@ -1,0 +1,63 @@
+id: mcp-cors-wildcard
+
+info:
+  name: MCP Endpoint With Overly Permissive CORS Policy
+  author: remmap
+  severity: medium
+  description: |
+    Sends a cross-origin preflight (OPTIONS with a foreign Origin) and a POST to /mcp.
+    Reports when the response allows any origin (Access-Control-Allow-Origin: * or a
+    reflected arbitrary origin) together with credentials, or when it exposes or allows
+    sensitive MCP headers such as Mcp-Session-Id or Authorization. Permissive CORS on an
+    MCP server enables browser-based cross-site tool invocation and session theft.
+    Only scan systems you own or are authorized to test.
+  reference:
+    - https://remmap.com/reports/state-of-agent-security
+    - https://remmap.com/tools
+  metadata:
+    vendor: remmap
+    product: mcp-a2a
+  tags: mcp,cors,misconfig,remmap
+
+http:
+  - method: OPTIONS
+    path:
+      - "{{BaseURL}}/mcp"
+    headers:
+      Origin: https://cross-origin.example
+      Access-Control-Request-Method: POST
+      Access-Control-Request-Headers: content-type,mcp-session-id,authorization
+    matchers-condition: and
+    matchers:
+      - type: regex
+        part: header
+        regex:
+          - '(?im)^access-control-allow-origin:\s*(\*|https://cross-origin\.example)\s*$'
+      - type: regex
+        part: header
+        regex:
+          - '(?im)^access-control-allow-credentials:\s*true\s*$'
+          - '(?im)^access-control-(allow|expose)-headers:[^\r\n]*(mcp-session-id|authorization)'
+        condition: or
+
+  - method: POST
+    path:
+      - "{{BaseURL}}/mcp"
+    headers:
+      Origin: https://cross-origin.example
+      Content-Type: application/json
+      Accept: application/json, text/event-stream
+    body: |
+      {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"remmap-security-packs","version":"0.1.0"}}}
+    matchers-condition: and
+    matchers:
+      - type: regex
+        part: header
+        regex:
+          - '(?im)^access-control-allow-origin:\s*(\*|https://cross-origin\.example)\s*$'
+      - type: regex
+        part: header
+        regex:
+          - '(?im)^access-control-allow-credentials:\s*true\s*$'
+          - '(?im)^access-control-(allow|expose)-headers:[^\r\n]*(mcp-session-id|authorization)'
+        condition: or

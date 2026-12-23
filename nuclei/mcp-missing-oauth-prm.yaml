@@ -1,0 +1,64 @@
+id: mcp-missing-oauth-prm
+
+info:
+  name: Protected MCP Server Missing OAuth Protected Resource Metadata (RFC 9728)
+  author: remmap
+  severity: medium
+  description: |
+    Checks whether an MCP endpoint requires authorization (HTTP 401 on an unauthenticated
+    initialize). If it does, the template requests the RFC 9728 Protected Resource
+    Metadata documents at /.well-known/oauth-protected-resource and
+    /.well-known/oauth-protected-resource/mcp. Reports when neither returns a valid
+    metadata document containing a resource member, which prevents MCP clients from
+    discovering the authorization server as required by the MCP authorization spec.
+    Only scan systems you own or are authorized to test.
+  reference:
+    - https://remmap.com/reports/state-of-agent-security
+    - https://remmap.com/tools
+  metadata:
+    vendor: remmap
+    product: mcp-a2a
+  tags: mcp,oauth,rfc9728,discovery,misconfig,remmap
+
+flow: |
+  if (http(1)) {
+    if (!http(3)) {
+      http(2);
+    }
+  }
+
+http:
+  - method: POST
+    path:
+      - "{{BaseURL}}/mcp"
+    headers:
+      Content-Type: application/json
+      Accept: application/json, text/event-stream
+    body: |
+      {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"remmap-security-packs","version":"0.1.0"}}}
+    matchers:
+      - type: status
+        status:
+          - 401
+        internal: true
+
+  - method: GET
+    path:
+      - "{{BaseURL}}/.well-known/oauth-protected-resource"
+    headers:
+      Accept: application/json
+    matchers:
+      - type: dsl
+        dsl:
+          - 'status_code != 200 || !contains(body, "resource")'
+
+  - method: GET
+    path:
+      - "{{BaseURL}}/.well-known/oauth-protected-resource/mcp"
+    headers:
+      Accept: application/json
+    matchers:
+      - type: dsl
+        internal: true
+        dsl:
+          - 'status_code == 200 && contains(body, "resource")'

@@ -1,0 +1,11 @@
+services:
+  mcp:
+    image: example/mcp-server:1.0.0
+    command: ["node", "server.js", "--host", "127.0.0.1"]
+    ports:
+      - "127.0.0.1:8080:8080"
+    environment:
+      OPENAI_API_KEY: ${OPENAI_API_KEY}
+      MCP_ALLOWED_ORIGINS: "https://app.example.com"
+      A2A_PEER_URL: https://peer.example.com/a2a
+      TOKEN_FILE: /run/secrets/token
