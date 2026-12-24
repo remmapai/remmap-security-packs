@@ -1,5 +1,10 @@
 # RemMap Security Packs
 
+[![CI](https://github.com/remmapai/remmap-security-packs/actions/workflows/ci.yml/badge.svg)](https://github.com/remmapai/remmap-security-packs/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![RemMap](https://img.shields.io/badge/RemMap-remmap.com%2Ftools-0b7285.svg)](https://remmap.com/tools)
+
+**More from RemMap:** [Tools](https://remmap.com/tools) · [Threat feed](https://remmap.com/threats) · [Crosswalk drift report](https://remmap.com/reports/crosswalk-drift) · [remmap.com](https://remmap.com)
 Open-source security-harness packs for **Model Context Protocol (MCP)** servers and **Agent2Agent (A2A)** agents. Use them to find unauthenticated endpoints, permissive CORS, missing OAuth discovery metadata, leaked debug output, insecure Agent Cards, hardcoded credentials, unpinned package execution, and agent behaviors that fail the OWASP Top 10 for Agentic Applications.
 
 - Website and tools: https://remmap.com/tools
