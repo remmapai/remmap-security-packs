@@ -77,6 +77,16 @@ class Mock(BaseHTTPRequestHandler):
 
     def do_OPTIONS(self):
         s, p = self.route()
+        if s.startswith("adv-cors-") and p == "/api/settings/mcp/test":
+            if s == "adv-cors-wildcard":
+                return self.send(204, b"", {"Access-Control-Allow-Origin": "*", "Access-Control-Allow-Credentials": "true"})
+            if s == "adv-cors-reflect":
+                return self.send(204, b"", {"Access-Control-Allow-Origin": self.headers.get("Origin", ""), "Access-Control-Allow-Credentials": "true"})
+            if s == "adv-cors-wildcard-nocreds":
+                return self.send(204, b"", {"Access-Control-Allow-Origin": "*"})
+            if s == "adv-cors-allowlist":
+                return self.send(204, b"", {"Access-Control-Allow-Origin": "https://app.example", "Access-Control-Allow-Credentials": "true"})
+            return self.send(405, b"")
         if s == "cors-wildcard":
             return self.send(204, b"", {"Access-Control-Allow-Origin": "*", "Access-Control-Allow-Credentials": "true", "Access-Control-Allow-Headers": "content-type, mcp-session-id, authorization"})
         if s == "cors-reflect-expose":
@@ -113,7 +123,15 @@ class Mock(BaseHTTPRequestHandler):
             if s in cards and cards[s][1]:
                 return self.send(200, cards[s][0])
             return self.send(404, {"error": "not found"})
-        if p == "/mcp" and s.startswith("prm"):
+        if s.startswith("adv-mcp-") and p == "/mcp":
+            if s == "adv-mcp-open":
+                return self.send(200, {"ok": True})
+            if s == "adv-mcp-auth":
+                return self.send(401, {"error": "unauthorized"}, {"WWW-Authenticate": "Bearer"})
+            if s == "adv-mcp-redirect":
+                return self.send(302, b"", {"Location": "/login"})
+            return self.send(404, "not found", ctype="text/plain")
+        if s.startswith("prm") and p == "/mcp":
             return self.send(401, {"error": "unauthorized"}, {"WWW-Authenticate": 'Bearer resource_metadata="x"'})
         return self.send(404, "not found", ctype="text/plain")
 
@@ -228,6 +246,51 @@ def category(rule_id):
     return r
 
 
+ADVISORY_NUCLEI_CASES = {
+    "cve-2026-108391.yaml": {"pos": ["adv-mcp-open"], "neg": ["adv-mcp-auth", "adv-mcp-redirect", "nothing"]},
+    "cve-2026-158901.yaml": {"pos": ["adv-cors-wildcard", "adv-cors-reflect"], "neg": ["adv-cors-allowlist", "adv-cors-wildcard-nocreds", "nothing"]},
+}
+
+ADVISORY_OPA = ["cve-2026-158256"]
+
+
+def run_advisories(port):
+    """Advisory-specific rules under nuclei/advisories/ and opa/advisories/."""
+    adir = os.path.join(ROOT, "nuclei", "advisories")
+    if shutil.which("nuclei"):
+        templates = sorted(f for f in os.listdir(adir) if f.endswith(".yaml")) if os.path.isdir(adir) else []
+        record("advisory nuclei template set matches test matrix", set(templates) == set(ADVISORY_NUCLEI_CASES), str(sorted(set(templates) ^ set(ADVISORY_NUCLEI_CASES))))
+        for t in templates:
+            v = subprocess.run(["nuclei", "-duc", "-nc", "-validate", "-t", os.path.join(adir, t)], capture_output=True, text=True, timeout=120)
+            record("nuclei -validate advisories/%s" % t, v.returncode == 0 and "validated successfully" in (v.stdout + v.stderr), (v.stdout + v.stderr)[-400:])
+            for kind, expect in (("pos", True), ("neg", False)):
+                for scen in ADVISORY_NUCLEI_CASES.get(t, {}).get(kind, []):
+                    cmd = ["nuclei", "-duc", "-nc", "-silent", "-jsonl", "-t", os.path.join(adir, t), "-u", "http://127.0.0.1:%d/%s" % (port, scen), "-timeout", "5", "-retries", "0"]
+                    out = subprocess.run(cmd, capture_output=True, text=True, timeout=120)
+                    got = any(l.startswith("{") for l in out.stdout.splitlines())
+                    record("nuclei advisories/%s %s scenario '%s' -> %s" % (t, "positive" if expect else "negative", scen, "finding" if expect else "no finding"), got == expect, out.stderr[-300:])
+    else:
+        record("nuclei available (advisories)", SKIP_MISSING, "nuclei not installed")
+    odir = os.path.join(ROOT, "opa", "advisories")
+    policies = sorted(f[:-5] for f in os.listdir(odir) if f.endswith(".rego")) if os.path.isdir(odir) else []
+    record("advisory OPA policy set matches test matrix", set(policies) == set(ADVISORY_OPA), str(sorted(set(policies) ^ set(ADVISORY_OPA))))
+    if shutil.which("conftest"):
+        for pol in policies:
+            if shutil.which("opa"):
+                c = subprocess.run(["opa", "check", os.path.join(odir, pol + ".rego")], capture_output=True, text=True)
+                record("opa check advisories/%s.rego compiles" % pol, c.returncode == 0, c.stderr[-300:])
+            for fx, want_deny in (("vulnerable", True), ("hardened", False)):
+                target = os.path.join(ROOT, "tests", "fixtures", "advisories", pol, fx + ".json")
+                out = subprocess.run(["conftest", "test", "--no-color", "--output", "json", "--policy", odir, "--namespace", "remmap_" + pol.replace("-", "_"), target], capture_output=True, text=True, timeout=120, cwd=ROOT)
+                try:
+                    n = sum(len(f.get("failures") or []) for f in json.loads(out.stdout))
+                except Exception:
+                    n = -1
+                record("conftest advisories/%s %s fixture -> %s" % (pol, fx, "denial" if want_deny else "no denial"), n >= 0 and (n > 0) == want_deny, (out.stdout + out.stderr)[-300:])
+    else:
+        record("conftest available (advisories)", SKIP_MISSING, "conftest not installed")
+
+
 def run_static():
     fx = os.path.join(ROOT, "tests", "fixtures")
     if shutil.which("semgrep"):
@@ -268,6 +331,7 @@ def main():
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     try:
         run_nuclei(port)
+        run_advisories(port)
         run_static()
         run_promptfoo_unit()
     finally:

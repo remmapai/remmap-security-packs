@@ -15,6 +15,7 @@ Only test systems you own or are explicitly authorized to test.
 | promptfoo OWASP ASI pack | [`promptfoo/`](promptfoo/) | Red-team prompts and custom assertions for ASI01-ASI10 |
 | Semgrep rules (15) | [`semgrep/`](semgrep/) | Static checks for `mcp.json`, `claude_desktop_config.json`, `agent-card.json`, `docker-compose.yml` |
 | OPA / Conftest policy | [`opa/policy/mcp_a2a.rego`](opa/policy/mcp_a2a.rego) | The same configuration checks as policy-as-code |
+| Advisory-specific rules (3) | [`nuclei/advisories/`](nuclei/advisories/), [`opa/advisories/`](opa/advisories/) | Checks built from the technical details of individual published CVE advisories |
 | Test fixtures and harness | [`tests/`](tests/) | Vulnerable and hardened fixtures, local mock MCP/A2A servers, one command that runs every check |
 
 ## Nuclei
@@ -44,6 +45,26 @@ nuclei -t nuclei/mcp-unauthenticated-endpoint.yaml -u https://mcp.example.com
 | `a2a-agent-card-exposure.yaml` | medium | `/.well-known/agent-card.json` or `/.well-known/agent.json` declares no security scheme or advertises a plaintext `http://` URL on a non-loopback host |
 | `a2a-unauthenticated-jsonrpc.yaml` | high | The A2A JSON-RPC handler answers unauthenticated `tasks/get` requests (sent with a random non-existent task id) |
 | `mcp-jsonrpc-debug-leak.yaml` | medium | Malformed JSON-RPC requests trigger stack traces or internal filesystem paths |
+
+## Advisory-specific rules
+
+These rules target the route or configuration setting named in a specific advisory. Each one was validated with the matching tool (Nuclei, or OPA with Conftest) against positive and negative fixtures.
+
+| Advisory | Product | Rule | Reports when |
+|---|---|---|---|
+| [CVE-2026-108391](https://nvd.nist.gov/vuln/detail/CVE-2026-108391) | mobile-mcp before 0.0.51 | [`nuclei/advisories/cve-2026-108391.yaml`](nuclei/advisories/cve-2026-108391.yaml) | `GET /mcp` answers HTTP 200 without an authentication challenge or redirect |
+| [CVE-2026-158901](https://nvd.nist.gov/vuln/detail/CVE-2026-158901) | DeepTutor through 1.7.7 | [`nuclei/advisories/cve-2026-158901.yaml`](nuclei/advisories/cve-2026-158901.yaml) | `OPTIONS /api/settings/mcp/test` allows a wildcard or reflected cross-origin `Origin` together with `Access-Control-Allow-Credentials: true` |
+| [CVE-2026-158256](https://nvd.nist.gov/vuln/detail/CVE-2026-158256) | Tidewave for Rails 0.2.0 before 0.9.2 | [`opa/advisories/cve-2026-158256.rego`](opa/advisories/cve-2026-158256.rego) | A parsed configuration sets `allow_remote_access` to `true` |
+
+```bash
+# Nuclei: run the advisory-specific templates against an authorized target
+nuclei -t nuclei/advisories/ -u https://target.example.com
+
+# OPA Conftest: check a configuration for the Tidewave allow_remote_access setting
+conftest test --policy opa/advisories path/to/config.json
+```
+
+The advisory rules live in separate directories so `conftest test --policy opa/policy` keeps its existing output format.
 
 ## promptfoo (OWASP Top 10 for Agentic Applications)
 
